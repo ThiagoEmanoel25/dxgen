@@ -47,9 +47,12 @@ export function getAiEnvConfig(): AiEnvConfig {
 
   return {
     openaiModel: raw.AI_OPENAI_MODEL ?? "gpt-4o-mini",
-    // Newest model the account had when this was set (2026-11-02). Override
-    // with AI_DIAGRAM_MODEL; `openai api models.list` shows what is available.
-    diagramModel: raw.AI_DIAGRAM_MODEL ?? raw.AI_OPENAI_MODEL ?? "gpt-6.2-sol",
+    // Not the newest model available, which was measured and lost: on the
+    // same input gpt-6.2-sol took 31s against 11s and wrote less, because it
+    // only runs at temperature 1 and cannot be pinned down. gpt-5.4-mini
+    // accepts temperature 0.3 and produced valid Mermaid in every run.
+    // Override with AI_DIAGRAM_MODEL.
+    diagramModel: raw.AI_DIAGRAM_MODEL ?? raw.AI_OPENAI_MODEL ?? "gpt-5.4-mini",
     temperature: raw.AI_TEMPERATURE ?? 0.3,
     maxRetries: raw.AI_MAX_RETRIES ?? 3,
     maxEntriesDefault: raw.AI_MAX_ENTRIES_DEFAULT ?? 15,
