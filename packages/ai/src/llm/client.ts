@@ -7,10 +7,24 @@ import { ChatOpenAI } from "@langchain/openai";
 import { getAiEnvConfig } from "../env.js";
 import type { FormatContextOptions, InvokeOptions } from "../types";
 
-let model: ChatOpenAI | undefined;
+const models = new Map<string, ChatOpenAI>();
 
-export function getChatModel(): ChatOpenAI {
-  if (model) return model;
+/**
+ * Newer models reject any temperature other than their default, so the
+ * setting cannot simply be sent to everything. Which models those are keeps
+ * changing, so instead of a list that goes stale, the first rejection is
+ * remembered and that model is rebuilt without it.
+ */
+const refusesTemperature = new Set<string>();
+
+function isTemperatureRejection(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return (
+    message.includes("temperature") && message.includes("does not support")
+  );
+}
+
+export function getChatModel(modelName?: string): ChatOpenAI {
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) {
     throw new Error(
@@ -18,13 +32,21 @@ export function getChatModel(): ChatOpenAI {
     );
   }
   const envConfig = getAiEnvConfig();
-  model = new ChatOpenAI({
-    model: envConfig.openaiModel,
+  const name = modelName ?? envConfig.openaiModel;
+
+  const cached = models.get(name);
+  if (cached) return cached;
+
+  const model = new ChatOpenAI({
+    model: name,
     apiKey,
-    temperature: envConfig.temperature,
+    ...(refusesTemperature.has(name)
+      ? {}
+      : { temperature: envConfig.temperature }),
     maxRetries: envConfig.maxRetries,
     timeout: 60_000,
   });
+  models.set(name, model);
   return model;
 }
 
@@ -65,11 +87,29 @@ export function formatContext(
     .join("\n\n");
 }
 
-export async function invokeLLM({ prompt, tags, metadata }: InvokeOptions) {
-  const response = await getChatModel().invoke(prompt, {
-    tags,
-    metadata,
-  });
+export async function invokeLLM({
+  prompt,
+  tags,
+  metadata,
+  model,
+}: InvokeOptions) {
+  const name = model ?? getAiEnvConfig().openaiModel;
 
-  return response;
+  try {
+    return await getChatModel(name).invoke(prompt, { tags, metadata });
+  } catch (error) {
+    if (refusesTemperature.has(name) || !isTemperatureRejection(error)) {
+      throw error;
+    }
+
+    refusesTemperature.add(name);
+    models.delete(name);
+    return await getChatModel(name).invoke(prompt, { tags, metadata });
+  }
+}
+
+/** Test seam: the caches above outlive a single generation. */
+export function __resetModelCache(): void {
+  models.clear();
+  refusesTemperature.clear();
 }

@@ -1,6 +1,7 @@
 import type { Document } from "@langchain/core/documents";
 import { HumanMessage, SystemMessage } from "@langchain/core/messages";
 
+import { getAiEnvConfig } from "../env.js";
 import { formatContext, invokeLLM } from "../llm/client";
 import type {
   DetectedStack,
@@ -590,7 +591,10 @@ export async function generateDiagrams(params: {
     ),
   ];
 
-  const response = await invokeLLM({ prompt });
+  const response = await invokeLLM({
+    prompt,
+    model: getAiEnvConfig().diagramModel,
+  });
 
   const content = extractContent(response);
 
