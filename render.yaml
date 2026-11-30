@@ -23,6 +23,10 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
+      # Pinned to the major CI uses (.github/workflows/native-cli.yml: node-version 24)
+      # so a change in Render's default Node cannot break an untouched deploy.
+      - key: NODE_VERSION
+        value: "24"
       # @repo/ai statically imports @mermaid-js/mermaid-cli -> puppeteer, which
       # downloads Chromium on install. The PR path only calls generateSummary and
       # never launches a browser, so Chromium is dead weight. Verified: importing
