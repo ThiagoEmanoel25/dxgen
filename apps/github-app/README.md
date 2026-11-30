@@ -77,15 +77,12 @@ smee -u https://smee.io/YOUR_CHANNEL -t http://localhost:3000/
 # Update your GitHub App webhook URL to the smee URL
 ```
 
-### 5. Deploy to Railway
+### 5. Deploy to Render
 
 1. Push your code to GitHub
-2. Create a new project in Railway
-3. Connect to your GitHub repository
-4. Set the root directory to `apps/github-app`
-5. Configure environment variables in Railway dashboard
-6. Deploy!
-7. Update your GitHub App webhook URL to your Railway URL
+2. In Render, create a new Blueprint from the repository; it reads `render.yaml` at the repo root
+3. Enter the secret values (every `sync: false` variable in `render.yaml`) by hand in the Render Dashboard
+4. Deploy, then set your GitHub App webhook URL to the Render service root (`https://<service>.onrender.com/`)
 
 ## How It Works
 
@@ -112,7 +109,7 @@ The app reuses existing packages:
 
 - Check that your webhook URL is correct in GitHub App settings
 - Verify webhook secret matches between GitHub and your .env
-- Check Railway logs for incoming requests
+- Check Render logs for incoming requests
 
 ### Documentation generation fails
 
