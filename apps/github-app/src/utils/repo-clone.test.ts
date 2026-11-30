@@ -87,4 +87,54 @@ describe("cloneRepository", () => {
     expect(JSON.stringify(log.info.mock.calls)).not.toContain(TOKEN);
     expect(existsSync(tempDir)).toBe(false);
   });
+
+  it("scopes the auth header to the clone origin and disables redirects", async () => {
+    execFileSync.mockReturnValue(Buffer.from(""));
+    const { context } = makeContext();
+    await cloneRepository(context);
+    const env = execFileSync.mock.calls[0][2].env;
+    expect(env.GIT_CONFIG_KEY_0).toBe("http.https://github.com/.extraHeader");
+    expect(env.GIT_CONFIG_KEY_1).toBe("http.followRedirects");
+    expect(env.GIT_CONFIG_VALUE_1).toBe("false");
+    expect(env.GIT_CONFIG_COUNT).toBe("2");
+  });
+
+  it("refuses a non-https clone url before creating a temp dir or token", async () => {
+    const { context } = makeContext();
+    context.payload.repository.clone_url = "http://github.com/o/r.git";
+    await expect(cloneRepository(context)).rejects.toThrow(/not https/);
+    expect(context.octokit.auth).not.toHaveBeenCalled();
+  });
+
+  it("gives git only an allowlisted environment, not app secrets", async () => {
+    execFileSync.mockReturnValue(Buffer.from(""));
+    vi.stubEnv("PRIVATE_KEY", "pk-secret");
+    vi.stubEnv("OPENAI_API_KEY", "sk-secret");
+    vi.stubEnv("PATH", "/usr/bin");
+    const { context } = makeContext();
+    await cloneRepository(context);
+    vi.unstubAllEnvs();
+    const env = execFileSync.mock.calls[0][2].env;
+    expect(JSON.stringify(env)).not.toContain("pk-secret");
+    expect(JSON.stringify(env)).not.toContain("sk-secret");
+    expect(env.PATH).toBe("/usr/bin");
+  });
+
+  it("throws a publishable message; detail only goes to the server log", async () => {
+    const evil = "x`\n```\n[click](http://evil)";
+    execFileSync.mockImplementation((cmd: string) => {
+      if (cmd !== "git") return Buffer.from("");
+      throw new Error(
+        `Command failed: git clone --branch ${evil} /tmp/dxgen-abc`,
+      );
+    });
+    const { context, log } = makeContext({ ref: evil });
+    const err = (await cloneRepository(context).catch(
+      (e: Error) => e,
+    )) as Error;
+    expect(err.message).not.toContain("evil");
+    expect(err.message).not.toContain("`");
+    expect(err.message).not.toContain("/tmp");
+    expect(JSON.stringify(log.error.mock.calls)).toContain("/tmp/dxgen-abc");
+  });
 });

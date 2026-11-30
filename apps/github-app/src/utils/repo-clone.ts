@@ -9,6 +9,22 @@ export interface ClonedRepo {
   cleanup: () => void;
 }
 
+// Only what git needs to run and reach the network. Passing all of
+// process.env would hand the app's private key and API keys to git and to
+// every helper git spawns.
+const GIT_ENV_ALLOWLIST = [
+  "PATH",
+  "HOME",
+  "LANG",
+  "TMPDIR",
+  "SSL_CERT_FILE",
+  "SSL_CERT_DIR",
+  "HTTPS_PROXY",
+  "https_proxy",
+  "NO_PROXY",
+  "no_proxy",
+];
+
 /**
  * Clone a repository to a temporary directory
  */
@@ -26,6 +42,12 @@ export async function cloneRepository(
     throw new Error(
       "Pull requests from forks are not supported yet. Open the pull request from a branch in the same repository.",
     );
+  }
+
+  // The credential header is scoped to this origin, so it must be https.
+  const cloneUrl = new URL(repository.clone_url);
+  if (cloneUrl.protocol !== "https:") {
+    throw new Error("Refusing to clone: repository URL is not https.");
   }
 
   const tempDir = mkdtempSync(join(tmpdir(), "dxgen-"));
@@ -56,11 +78,21 @@ export async function cloneRepository(
         stdio: "pipe",
         timeout: 60000, // 60 second timeout
         env: {
-          ...process.env,
+          ...Object.fromEntries(
+            GIT_ENV_ALLOWLIST.filter((k) => process.env[k] !== undefined).map(
+              (k) => [k, process.env[k]],
+            ),
+          ),
           GIT_TERMINAL_PROMPT: "0",
-          GIT_CONFIG_COUNT: "1",
-          GIT_CONFIG_KEY_0: "http.extraHeader",
+          GIT_CONFIG_COUNT: "2",
+          // Scoped to the clone origin so the header is never sent to any
+          // other host, even if one is contacted.
+          GIT_CONFIG_KEY_0: `http.${cloneUrl.origin}/.extraHeader`,
           GIT_CONFIG_VALUE_0: `Authorization: Basic ${basic}`,
+          // git follows a redirect on the first request by default; a
+          // redirect must fail instead of moving the request elsewhere.
+          GIT_CONFIG_KEY_1: "http.followRedirects",
+          GIT_CONFIG_VALUE_1: "false",
         },
       },
     );
@@ -91,13 +123,20 @@ export async function cloneRepository(
     } catch {
       // Ignore cleanup errors
     }
-    // Scrub defensively: git stderr or a future change must not be able to
-    // carry the token (raw or base64 form) into logs or PR comments.
-    let message = (error as Error).message;
+    // Full detail (scrubbed of the token) stays in server logs only. The
+    // thrown message is published as a PR comment, and Node's message holds
+    // the attacker-chosen branch name, server paths and the clone URL.
+    let detail = (error as Error).message;
     if (token) {
       const basic = Buffer.from(`x-access-token:${token}`).toString("base64");
-      message = message.replaceAll(token, "***").replaceAll(basic, "***");
+      detail = detail.replaceAll(token, "***").replaceAll(basic, "***");
     }
-    throw new Error(`Failed to clone repository: ${message}`);
+    logger.error(`[Clone] git clone failed: ${detail}`);
+    const timedOut = (error as NodeJS.ErrnoException).code === "ETIMEDOUT";
+    throw new Error(
+      timedOut
+        ? "Failed to clone repository: timed out after 60 seconds."
+        : "Failed to clone repository. See the server logs for details.",
+    );
   }
 }

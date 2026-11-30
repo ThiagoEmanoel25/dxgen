@@ -6,6 +6,34 @@ export interface FormattedComment {
   footer: string;
 }
 
+// Untrusted text (PR title, branch names, errors) goes into published
+// markdown, so it must not be able to change the comment's structure.
+
+/** Markdown-inert inline text: one line, punctuation escaped, no @mentions. */
+function inlineText(text: string): string {
+  return text
+    .replace(/\s+/g, " ")
+    .replace(/[\\`*_{}[\]<>()#+\-.!|~&]/g, "\\$&")
+    .replace(/@/g, "@\u200b");
+}
+
+/** Longest run of backticks in `text`. */
+function longestBacktickRun(text: string): number {
+  return Math.max(0, ...(text.match(/`+/g) ?? []).map((r) => r.length));
+}
+
+/** Inline code span whose delimiter is longer than any backtick inside. */
+function inlineCode(text: string): string {
+  const d = "`".repeat(longestBacktickRun(text) + 1);
+  return `${d} ${text.replace(/\s+/g, " ")} ${d}`;
+}
+
+/** Fenced block whose fence is longer than any backtick run inside. */
+function codeBlock(text: string): string {
+  const fence = "`".repeat(Math.max(3, longestBacktickRun(text) + 1));
+  return `${fence}\n${text}\n${fence}`;
+}
+
 /**
  * Format the generated summary as a GitHub comment
  */
@@ -15,7 +43,7 @@ export function formatSummaryComment(
 ): string {
   const header = `## 📚 Documentation Generated
 
-Pull Request: **${prContext.title}**
+Pull Request: **${inlineText(prContext.title)}**
 Modified Files: **${prContext.modifiedFiles.length}** files
 
 ---
@@ -28,7 +56,7 @@ Modified Files: **${prContext.modifiedFiles.length}** files
 <details>
 <summary>📋 Modified Files (${prContext.modifiedFiles.length})</summary>
 
-${prContext.modifiedFiles.map((file) => `- \`${file}\``).join("\n")}
+${prContext.modifiedFiles.map((file) => `- ${inlineCode(file)}`).join("\n")}
 
 </details>
 
@@ -46,12 +74,10 @@ ${prContext.modifiedFiles.map((file) => `- \`${file}\``).join("\n")}
 export function formatErrorComment(error: Error, prContext: PRContext): string {
   return `## ⚠️ Documentation Generation Failed
 
-Pull Request: **${prContext.title}**
+Pull Request: **${inlineText(prContext.title)}**
 
 **Error:**
-\`\`\`
-${error.message}
-\`\`\`
+${codeBlock(error.message)}
 
 The documentation generation process encountered an error. Please check the logs for more details.
 
