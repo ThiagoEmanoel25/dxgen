@@ -23,6 +23,11 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
+      # Probot's default webhook path is /api/github/webhooks, but the GitHub App
+      # is configured with the service root (/). start-server.ts (dev) sets the
+      # same value, so dev and prod must agree. Not a secret.
+      - key: WEBHOOK_PATH
+        value: /
       # Pinned to the major CI uses (.github/workflows/native-cli.yml: node-version 24)
       # so a change in Render's default Node cannot break an untouched deploy.
       - key: NODE_VERSION

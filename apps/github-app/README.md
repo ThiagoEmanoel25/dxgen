@@ -18,7 +18,7 @@ Automated documentation generation for pull requests using AI.
 3. Fill in the details:
    - **Name**: DXGen Documentation Bot
    - **Homepage URL**: Your app URL
-   - **Webhook URL**: `https://your-app.railway.app/` (or your deployment URL)
+   - **Webhook URL**: `https://your-app.onrender.com/` (the Render service root, or your deployment URL)
    - **Webhook Secret**: Generate a random secret and save it
 
 4. Set permissions:

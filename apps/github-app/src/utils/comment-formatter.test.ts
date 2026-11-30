@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { formatErrorComment, formatSummaryComment } from "./comment-formatter";
+import {
+  formatErrorCheckSummary,
+  formatErrorComment,
+  formatSummaryComment,
+} from "./comment-formatter";
 import type { PRContext } from "./pr-context";
 
 const ctx = (title: string, modifiedFiles: string[] = []) =>
@@ -38,5 +42,17 @@ describe("comment formatting of untrusted text", () => {
   it("file names cannot break out of their inline code span", () => {
     const out = formatSummaryComment("s", ctx("t", ["a`b`**c"]));
     expect(out).toContain("- `` a`b`**c ``");
+  });
+});
+
+describe("check run summary of untrusted text", () => {
+  it("error message cannot escape its code fence", () => {
+    const msg =
+      "ENOENT: [click here](https://evil.example)\n</details>\n````\n# X";
+    const lines = formatErrorCheckSummary(new Error(msg)).split("\n");
+    const fence = lines[0];
+    expect(fence).toMatch(/^`{5,}$/);
+    expect(lines.at(-1)).toBe(fence);
+    expect(lines.slice(1, -1).join("\n")).toBe(msg);
   });
 });

@@ -5,6 +5,7 @@ import type { GenerateResult } from "@repo/ai";
 import { buildProjectContext, generateSummary } from "@repo/ai";
 import type { Context } from "probot";
 import {
+  formatErrorCheckSummary,
   formatErrorComment,
   formatSummaryComment,
 } from "../utils/comment-formatter";
@@ -179,7 +180,9 @@ export async function handlePROpened(
         conclusion: "failure",
         output: {
           title: "Documentation Generation Failed",
-          summary: errorMessage,
+          summary: formatErrorCheckSummary(
+            error instanceof Error ? error : new Error(errorMessage),
+          ),
         },
       });
     } catch (commentError) {
