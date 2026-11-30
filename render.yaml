@@ -1,0 +1,48 @@
+# Render Blueprint for the DXGen GitHub App (pilot).
+# Secret VALUES never live here: every `sync: false` var is entered by hand in
+# the Render Dashboard when the Blueprint is first applied.
+services:
+  - type: web
+    name: dxgen-github-app
+    runtime: node
+    # Cheapest tier. "free" sleeps when idle, so webhooks can be delayed/missed;
+    # moving to a paid plan costs money and needs human approval.
+    plan: free
+    # Monorepo: install at the repo root, then build in dependency order.
+    # --include=dev is required: NODE_ENV=production below also applies at build
+    # time, and `npm ci` would then skip tsup/typescript (devDependencies).
+    buildCommand: >-
+      npm ci --include=dev &&
+      npm run build --workspace @repo/rag &&
+      npm run build --workspace @repo/ai &&
+      npm run build --workspace @repo/github-app
+    # Runs `probot run -H 0.0.0.0 ./dist/index.js`; port comes from Render's PORT.
+    startCommand: npm start --workspace @repo/github-app
+    # Provided by Probot itself, not by app code.
+    healthCheckPath: /ping
+    envVars:
+      - key: NODE_ENV
+        value: production
+      # @repo/ai statically imports @mermaid-js/mermaid-cli -> puppeteer, which
+      # downloads Chromium on install. The PR path only calls generateSummary and
+      # never launches a browser, so Chromium is dead weight. Verified: importing
+      # @repo/ai works with this set. Do not delete it without checking that.
+      - key: PUPPETEER_SKIP_DOWNLOAD
+        value: "true"
+      # Secrets (names only). Startup exits non-zero if any is missing.
+      # APP_ID must be digits only.
+      - key: APP_ID
+        sync: false
+      # Multi-line RSA key (the PKCS#1 .pem downloaded from GitHub).
+      # Paste the whole file as-is into the Dashboard value field, newlines
+      # included. Do not wrap in quotes or convert newlines to literal "\n".
+      - key: PRIVATE_KEY
+        sync: false
+      - key: WEBHOOK_SECRET
+        sync: false
+      # Direct mode. Alternative: set SUPABASE_URL + GITHUB_APP_SERVICE_TOKEN
+      # (+ SUPABASE_ANON_KEY) for Edge Functions mode, where these two are not needed.
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: PINECONE_API_KEY
+        sync: false
