@@ -143,3 +143,6 @@ vite.config.ts.timestamp-*
 
 .turbo
 /target/
+
+# Subagent-driven development scratch (ledger, briefs, review packages)
+.superpowers/
