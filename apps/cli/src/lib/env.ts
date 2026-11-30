@@ -45,11 +45,19 @@ export function loadEnv(): void {
     join(homedir(), ".dxgen", ".env"),
   ];
 
-  const envPath = envPaths.find((candidate) => existsSync(candidate));
+  // Load every candidate, not just the first. dotenv never overwrites a
+  // variable already in process.env, so nearer paths still win -- but a
+  // nearby .env holding unrelated keys no longer hides the one with dxgen's
+  // credentials. Run from ~/Documents/anything, finding ~/Documents/.env
+  // (a lone DEV_DB_PORT) used to end the search and surface as
+  // "Supabase client initialization failed".
+  const found = envPaths.filter((candidate) => existsSync(candidate));
 
-  if (envPath) {
-    dotenv.config({ path: envPath });
-  } else if (process.env.NODE_ENV !== "production") {
+  for (const candidate of found) {
+    dotenv.config({ path: candidate });
+  }
+
+  if (found.length === 0 && process.env.NODE_ENV !== "production") {
     console.warn("⚠️  No .env file found. Using environment variables only.");
   }
 
