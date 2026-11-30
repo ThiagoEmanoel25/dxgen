@@ -36,6 +36,11 @@ const mockPayload = {
     head: {
       ref: "test-branch",
       sha: "abc123def456",
+      // Must match repository.full_name below: cloneRepository refuses fork
+      // pull requests, and a missing head.repo reads as a deleted fork.
+      repo: {
+        full_name: "test-org/test-repo",
+      },
     },
   },
   repository: {
