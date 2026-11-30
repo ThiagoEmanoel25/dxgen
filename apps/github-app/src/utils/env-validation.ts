@@ -112,7 +112,7 @@ export function requireValidEnvironment(): void {
       console.error(`  • ${error}`);
     });
     console.error(
-      "\nPlease check your .env file or Railway environment variables.\n",
+      "\nPlease check your .env file or Render environment variables.\n",
     );
     throw new Error("Invalid environment configuration");
   }

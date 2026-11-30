@@ -5,7 +5,7 @@ import "./env-loader.js";
 import type { Probot } from "probot";
 import { handlePROpened } from "./handlers/pr-opened.handler";
 import { shouldUseEdgeFunctions } from "./utils/edge-function-client";
-import { validateEnvironment } from "./utils/env-validation";
+import { requireValidEnvironment } from "./utils/env-validation";
 
 /**
  * Main Probot application
@@ -14,25 +14,8 @@ import { validateEnvironment } from "./utils/env-validation";
 export default (app: Probot) => {
   app.log.info("DXGen GitHub App initialized");
 
-  // Validate environment on startup
-  const validation = validateEnvironment();
-
-  if (!validation.valid) {
-    app.log.error("Environment validation failed:");
-    validation.errors.forEach((error) => {
-      app.log.error(`  • ${error}`);
-    });
-    app.log.error(
-      "App may not function correctly. Please check your environment variables.",
-    );
-  }
-
-  if (validation.warnings.length > 0) {
-    app.log.warn("Environment warnings:");
-    validation.warnings.forEach((warning) => {
-      app.log.warn(`  • ${warning}`);
-    });
-  }
+  // Fail fast: a half-configured service would listen but fail every webhook.
+  requireValidEnvironment();
 
   // Log which mode we're using
   if (shouldUseEdgeFunctions()) {
