@@ -1,5 +1,4 @@
 import {
-  createPromptFileExistsHandler,
   detectStack,
   runGenerateCommand,
   writeDocumentationFile,
@@ -165,11 +164,10 @@ export async function handleGenerate(): Promise<void> {
       details: stackParts.length > 0 ? stackParts.join(" + ") : undefined,
     });
 
-    // Complete indexing with file count (using upsertedCount as proxy)
-    const fileCount = syncSummary?.upsertedCount || 0;
+    const chunkCount = syncSummary?.totalCount ?? documents.length;
     updateStage?.("indexing", {
       status: "completed",
-      details: `${fileCount} files`,
+      details: `${chunkCount} chunks`,
     });
 
     // Stage 3: Understanding architecture (no details)
@@ -186,7 +184,10 @@ export async function handleGenerate(): Promise<void> {
       status: "in_progress",
     });
 
-    const result = await runGenerateCommand(request, { documents });
+    const result = await runGenerateCommand(request, {
+      documents,
+      stack: stackInfo,
+    });
 
     if (!result) {
       setError?.("No documentation was generated");
@@ -196,7 +197,7 @@ export async function handleGenerate(): Promise<void> {
 
     // Writing file
     const writeResult = await writeDocumentationFile(request, result, {
-      onFileExists: await createPromptFileExistsHandler(),
+      overwrite: answers.overwrite === true,
     });
 
     if (!writeResult.success) {
@@ -207,8 +208,12 @@ export async function handleGenerate(): Promise<void> {
       process.exit(1);
     }
 
-    // Add generated file to list
-    addGeneratedFile?.(writeResult.filePath);
+    // Add every generated document and system-design artifact to the list
+    for (const generatedFile of writeResult.generatedFiles ?? [
+      writeResult.filePath,
+    ]) {
+      addGeneratedFile?.(generatedFile);
+    }
 
     // Updating usage (silently, don't show in UI)
     try {

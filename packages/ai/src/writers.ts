@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import { renderSystemDesignArtifacts } from "./system-design.renderer";
 import type { GenerateRequest, GenerateResult } from "./types";
 
 export interface WriteFileOptions {
@@ -8,17 +9,12 @@ export interface WriteFileOptions {
    * Se false, pergunta ao usuário antes de sobrescrever
    */
   overwrite?: boolean;
-
-  /**
-   * Callback para perguntar ao usuário se deve sobrescrever um arquivo existente
-   * Retorna true para sobrescrever, false para cancelar
-   */
-  onFileExists?: (filePath: string) => Promise<boolean>;
 }
 
 export interface WriteResult {
   success: boolean;
   filePath: string;
+  generatedFiles?: string[];
   error?: string;
 }
 
@@ -31,24 +27,20 @@ export function resolveFilePath(
 ): string {
   const { outputDir } = request.wizard;
   const { suggestedPath } = result;
-
-  // Se o suggestedPath já é absoluto, use-o diretamente
   if (path.isAbsolute(suggestedPath)) {
-    return suggestedPath;
+    throw new Error(
+      "Generated file path must be relative to the output directory",
+    );
   }
-
-  // Se o suggestedPath começa com "./" ou é relativo, combine com outputDir
   const normalizedOutputDir = path.isAbsolute(outputDir)
     ? outputDir
     : path.resolve(request.project.rootPath, outputDir);
-
-  // Se o suggestedPath já inclui o outputDir, use-o diretamente
-  // Caso contrário, combine-os
-  if (suggestedPath.startsWith(outputDir) || suggestedPath.startsWith("./")) {
-    return path.resolve(request.project.rootPath, suggestedPath);
+  const filePath = path.resolve(normalizedOutputDir, suggestedPath);
+  const relative = path.relative(normalizedOutputDir, filePath);
+  if (relative.startsWith("..") || path.isAbsolute(relative)) {
+    throw new Error("Generated file path escapes the output directory");
   }
-
-  return path.resolve(normalizedOutputDir, suggestedPath);
+  return filePath;
 }
 
 /**
@@ -79,32 +71,21 @@ export async function writeDocumentationFile(
   result: GenerateResult,
   options: WriteFileOptions = {},
 ): Promise<WriteResult> {
+  let filePath = "";
   try {
-    const filePath = resolveFilePath(request, result);
+    filePath = resolveFilePath(request, result);
 
     // Verifica se o arquivo já existe
     const exists = await fileExists(filePath);
 
+    // Never prompt from here: the caller owns the terminal by now. The CLI
+    // asks in the wizard, before the progress UI starts.
     if (exists && !options.overwrite) {
-      // Se não está em modo overwrite, pergunta ao usuário
-      if (options.onFileExists) {
-        const shouldOverwrite = await options.onFileExists(filePath);
-        if (!shouldOverwrite) {
-          return {
-            success: false,
-            filePath,
-            error: "Operação cancelada pelo usuário",
-          };
-        }
-      } else {
-        // Se não há callback, não sobrescreve por padrão
-        return {
-          success: false,
-          filePath,
-          error:
-            "Arquivo já existe. Use overwrite: true ou forneça onFileExists",
-        };
-      }
+      return {
+        success: false,
+        filePath,
+        error: `${filePath} already exists and overwriting was declined.`,
+      };
     }
 
     // Cria os diretórios necessários
@@ -113,36 +94,25 @@ export async function writeDocumentationFile(
     // Escreve o arquivo
     await fs.writeFile(filePath, result.content, "utf-8");
 
+    const generatedFiles = [filePath];
+    if (result.kind === "diagram") {
+      const systemDesignFiles = await renderSystemDesignArtifacts(
+        filePath,
+        result.content,
+      );
+      generatedFiles.push(...systemDesignFiles);
+    }
+
     return {
       success: true,
       filePath,
+      generatedFiles,
     };
   } catch (error) {
     return {
       success: false,
-      filePath: resolveFilePath(request, result),
+      filePath,
       error: (error as Error).message,
     };
   }
-}
-
-/**
- * Função helper para perguntar ao usuário via prompts (para uso no CLI)
- */
-export async function createPromptFileExistsHandler(): Promise<
-  (filePath: string) => Promise<boolean>
-> {
-  // Importação dinâmica para evitar dependência direta do prompts no pacote
-  const prompts = await import("prompts");
-
-  return async (filePath: string): Promise<boolean> => {
-    const response = await prompts.default({
-      type: "confirm",
-      name: "overwrite",
-      message: `O arquivo ${filePath} já existe. Deseja sobrescrever?`,
-      initial: false,
-    });
-
-    return response.overwrite === true;
-  };
 }

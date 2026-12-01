@@ -91,10 +91,10 @@ export interface ProjectContext {
 
 export interface InvokeOptions {
   prompt: BaseMessage[];
-  context?: string;
-  maxContextTokens?: number;
   tags?: string[];
   metadata?: Record<string, unknown>;
+  /** Defaults to AI_OPENAI_MODEL. */
+  model?: string;
 }
 
 export interface FormatContextOptions {
