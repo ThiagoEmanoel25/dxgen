@@ -150,3 +150,31 @@ describe("Pinecone incremental synchronization", () => {
     );
   });
 });
+
+describe("fetching existing metadata stays inside the request-line limit", () => {
+  it("never asks for more ids than a GET query string can carry", async () => {
+    // index.fetch() is a GET and puts every id in the query string. A project
+    // with 700 chunks produced a ~48 KB request line and Pinecone answered
+    // "414 Request-URI Too Large", failing the whole generation.
+    const chunks: FileChunk[] = Array.from({ length: 700 }, (_, i) => ({
+      ...chunk,
+      id: `index.ts:${i}:content`,
+      metadata: { ...chunk.metadata, chunkIndex: i, chunkCount: 700 },
+    }));
+    const ids = chunks.map((c) => chunkVectorId(c, options));
+    mocks.listPaginated.mockResolvedValue({
+      vectors: ids.map((id) => ({ id })),
+    });
+    mocks.embedDocuments.mockResolvedValue(chunks.map(() => [0.1, 0.2]));
+
+    await buildIndex(chunks, options);
+
+    expect(mocks.fetch).toHaveBeenCalled();
+    for (const [batch] of mocks.fetch.mock.calls) {
+      // What the client actually puts on the wire, plus the path and namespace.
+      const queryLength =
+        200 + (batch as string[]).reduce((n, id) => n + id.length + 5, 0);
+      expect(queryLength).toBeLessThan(8_192);
+    }
+  });
+});

@@ -163,13 +163,22 @@ const listExistingVectorIds = async (
   return existingIds;
 };
 
+// index.fetch() is a GET: every id travels in the query string as
+// "&ids=<64 hex chars>", so ~69 characters each. Pinecone's gateway rejects a
+// request line past roughly 8 KB with "414 Request-URI Too Large", which a
+// batch of 1000 (~69 KB) always triggered on any project big enough to have
+// that many chunks. 50 keeps the URL near 3.6 KB, well inside the limit.
+const FETCH_BATCH_SIZE = 50;
+
 const fetchExistingMetadata = async (
   index: ReturnType<typeof getIndexForContext>["index"],
   ids: string[],
 ) => {
   const metadata = new Map<string, Record<string, unknown>>();
-  for (let offset = 0; offset < ids.length; offset += 1_000) {
-    const response = await index.fetch(ids.slice(offset, offset + 1_000));
+  for (let offset = 0; offset < ids.length; offset += FETCH_BATCH_SIZE) {
+    const response = await index.fetch(
+      ids.slice(offset, offset + FETCH_BATCH_SIZE),
+    );
     for (const [id, record] of Object.entries(response.records)) {
       metadata.set(id, record.metadata ?? {});
     }
