@@ -57,3 +57,33 @@ Revisão do diff da migração incremental para Rust encontrou que `chunker.rs`,
 - Repositório: ThiagoEmanoel25/dxgen, branch `new-update`
 
 ---
+
+## [2026-11-17] Migração de três limites quentes para Rust: 28× no analisador, 21.8× no pipeline de RAG
+
+**Tags:** performance, rust, refactor, benchmarking
+
+**O que foi feito:**
+Os três trechos de CPU local do DXGen — varredura/análise de projeto, varredura+chunking do RAG e tokenização — eram TypeScript rodando sobre o runtime do Node. Foram reescritos em Rust (1.011 linhas em dois crates, `dxgen-analyze` e `dxgen-rag`) atrás de uma fronteira de processo, com a implementação TypeScript mantida como fallback. A troca é ativada por caminho de binário (`DXGEN_ANALYZER_PATH` / `DXGEN_RAG_PATH`), preenchido automaticamente na distribuição nativa empacotada.
+
+**Impacto técnico:**
+- Analisador no next.js (29.892 arquivos elegíveis, 90.2 MB): mediana de 34.44 s para 1.23 s — **96.4% de redução, 28× mais rápido**. Pico de memória de 613.1 MiB para 124.5 MiB (−79.7%).
+- Analisador no vite (2.172 arquivos): 0.74 s para 0.06 s (−91.9%). Pico de memória −94.0%.
+- Custo de inicialização isolado, em fixture vazio: 456.72 ms para 5.15 ms (−98.9%). Esse valor é pago em toda execução, inclusive nas pequenas.
+- Varredura + chunking do RAG em `packages/` (177 chunks): 288.14 ms para 13.24 ms — **95.4% de redução, 21.8× mais rápido**. Pico de memória de 128.5 MiB para 4.9 MiB (−96.2%).
+- Tokenizador: 301.86 ms para 61.08 ms (−79.8%). Permanece como fronteira experimental, fora do caminho de produção, porque trocar o chunking de caractere para token invalidaria os vetores já indexados no Pinecone.
+- Binário de release de 2.1 MB contra 247 MB do executável do Node — e o binário roda sem Node instalado.
+- Paridade exigida e verificada antes de aceitar qualquer ganho: manifestos de arquivos descobertos idênticos e saída normalizada com SHA-256 idêntico nos três repositórios do corpus, mais `test:analyzer-parity`, `test:rag-parity` e `test:tokenizer-parity` no CI.
+- Protocolo de medição: build release, 3 warmups e 20 execuções medidas por implementação e repositório, ordem TypeScript/Rust alternada a cada execução, mediana e p95 reportadas, corpus registrado por revisão de commit antes da medição.
+- Otimização própria medida e **rejeitada**: um walker paralelo regrediu `packages/` de 9.93 ms para 12.26 ms, então a varredura permaneceu sequencial.
+
+**Impacto de negócio:**
+- Não quantificado. Projeto em pré-lançamento, sem usuários externos no momento da medição.
+
+**Evidência:**
+- Commits: `c2290e0` — "implement Rust analyzer and CLI parity with TypeScript"; `fdfd1b4` — "add dxgen-rag crate with chunking functionality"; `b845d3f` — "add native chunking functionality with Rust integration"; `01a8446` — "implement tokenizer parity check and benchmark results"
+- Relatórios: `docs/benchmarks/2026-11-16-analyzer.md`, `docs/benchmarks/2026-11-16-rag.md`, `docs/benchmarks/2026-11-16-tokenizers.md`, `docs/benchmarks/2026-11-17-rag-hashes.md` (JSON bruto versionado junto)
+- Arquivos: `crates/dxgen-analyze/src/lib.rs` (381 linhas), `crates/dxgen-rag/src/chunker.rs` (269), `crates/dxgen-rag/src/main.rs` (136), `crates/dxgen-rag/src/scanner.rs` (95), `scripts/benchmark-*.mjs`
+- Benchmark de RAG re-executado de forma independente em 2026-12-01 (mesmo protocolo 3/20): 288.14 ms vs 13.24 ms, confirmando o resultado registrado em novembro. O número do analisador no next.js não foi re-executado por exigir o clone externo do corpus.
+- Repositório: ThiagoEmanoel25/dxgen, branch `new-update`
+
+---
